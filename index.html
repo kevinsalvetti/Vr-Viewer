@@ -5296,6 +5296,16 @@ const mMat = color => new THREE.MeshBasicMaterial({ color, depthTest: false, dep
 const mLineMat = mMat(MEASURE_COLOR), mDotMat = mMat(MEASURE_COLOR), mSnapMat = mMat(MEASURE_SNAP);
 const measures = [];                                     // misure fissate: { vis, a, b }
 let measurePending = null;                               // primo punto gia' messo, in attesa del secondo
+// Modalita' misura (bottone nel menu): solo quando e' attiva Grip / pinza medio+pollice fanno misure.
+// Disattivata: le misure gia' fatte restano visibili e si possono ancora cancellare (X, "Cancella misure").
+let measureMode = false;
+function setMeasureMode(on){
+  measureMode = on;
+  if (on) return;
+  measurePending = null; pendingDot.visible = false; liveMeasure.g.visible = false;   // misura a meta': annullata
+  for (const st of measureCtrl) { st.held = st.ok = false; st.ray.visible = st.cursor.visible = false; st.hist.length = 0; }
+  for (const h of handStates) { h.measPinch = false; h.measT = 0; }
+}
 const _mY = new THREE.Vector3(0, 1, 0), _mO = new THREE.Vector3(), _mD = new THREE.Vector3(), _mV = new THREE.Vector3(),
       _mHead = new THREE.Vector3(), _mMid = new THREE.Vector3();
 
@@ -5393,6 +5403,7 @@ const measureCtrl = [0, 1].map(i => {
 // La pinza indice+pollice di quella mano resta com'era (teletrasporto, porte, menu, X delle misure).
 const measureHand = () => walkHand === 'left' ? 'right' : 'left';
 const isMeasureHand = i => !!handStates[i] && handStates[i].handed === measureHand();
+const MEASURE_PINCH_HOLD = 300;                        // ms di pinza medio+pollice prima che parta la misura (mani)
 const HAND_RELEASE_BACK = 150;                           // ms: aprendo la pinza il raggio "scatta", si usa il punto di prima
 
 // punto del modello mirato dal controller c (in out), agganciato al vertice piu' vicino se e' a pochi cm.
@@ -5478,10 +5489,10 @@ function updateMeasure(dt){
     if (!gp && !hand) { st.held = st.ok = false; st.ray.visible = st.cursor.visible = false; st.undoPrev = false; continue; }
     if (gp) {
       const undo = !!(gp.buttons[4] && gp.buttons[4].pressed);   // A (destro) / X (sinistro)
-      if (undo && !st.undoPrev && !vrMenu.open) undoMeasure();
+      if (undo && !st.undoPrev && !vrMenu.open && measureMode) undoMeasure();   // solo in modalita' misura
       st.undoPrev = undo;
     }
-    const grip = !vrMenu.open && (gp ? !!(gp.buttons[1] && gp.buttons[1].pressed) : handStates[i].measPinch);
+    const grip = measureMode && !vrMenu.open && (gp ? !!(gp.buttons[1] && gp.buttons[1].pressed) : handStates[i].measPinch);
     if (grip) {
       let dir = null;
       if (hand) {                                        // mano: direzione smorzata (toglie il tremolio)
@@ -5528,10 +5539,7 @@ function updateMeasure(dt){
   if (measurePending) pendingDot.scale.setScalar(mSize(measurePending, head, 0.006, 0.008, 0.06));
   for (const st of measureCtrl) if (st.cursor.visible) st.cursor.scale.setScalar(mSize(st.p, head, 0.006, 0.008, 0.06));
 }
-renderer.xr.addEventListener('sessionend', () => {
-  for (const st of measureCtrl) { st.held = st.ok = false; st.ray.visible = st.cursor.visible = false; }
-  liveMeasure.g.visible = false;
-});
+renderer.xr.addEventListener('sessionend', () => setMeasureMode(false));   // si rientra sempre con la modalita' spenta
 
 // ---- Hand tracking (mani nude) ----
 // Aspetto come le mani di sistema del Quest: mano realistica grigio scuro, bordo chiaro sottile,
@@ -5804,6 +5812,7 @@ const hz = v => Math.sign(v) * Math.min(Math.max((Math.abs(v) - 0.03) / 0.12, 0)
 
 // mano che cammina con la pinza medio+pollice ('left' o 'right'), si cambia dal menu in VR e viene ricordata
 let walkHand = 'left';
+const WALK_PINCH_HOLD = 300;                             // ms di pinza medio+pollice prima che parta la camminata
 try { if (localStorage.getItem('walkHand') === 'right') walkHand = 'right'; } catch (e) {}
 function setWalkHand(h){
   walkHand = h;
@@ -5825,17 +5834,34 @@ function handsLoop(dt){
     // la pinza medio+pollice (camminata) vale solo per la mano scelta nel menu
     if (st.handed !== walkHand || !mid || !thumb || !mid.visible || !thumb.visible) {
       st.pinching = false;
-      // sulla mano che misura la pinza medio+pollice fa le misure (vedi updateMeasure), stesse soglie della camminata
-      if (st.handed === measureHand() && mid && thumb && mid.visible && thumb.visible) {
+      // Sulla mano che misura la pinza medio+pollice fa le misure (vedi updateMeasure). Meno sensibile della
+      // camminata, per non attivarla per sbaglio:
+      //  - polpastrelli piu' vicini (1,6 cm invece di 2,5)
+      //  - pinza tenuta chiusa per MEASURE_PINCH_HOLD ms prima di partire
+      //  - l'indice deve restare lontano dal pollice: mano chiusa a pugno / che afferra = non e' una pinza
+      if (measureMode && st.handed === measureHand() && mid && thumb && mid.visible && thumb.visible) {
         const d = mid.position.distanceTo(thumb.position);
-        if (!st.measPinch && d < 0.025) st.measPinch = true; else if (st.measPinch && d > 0.04) st.measPinch = false;
-      } else st.measPinch = false;
+        const idx = index && index.visible ? index.position.distanceTo(thumb.position) : 1;
+        if (st.measPinch) { if (d > 0.04) st.measPinch = false; }
+        else if (d < 0.016 && idx > 0.035) {
+          st.measT = (st.measT || 0) + dt * 1000;
+          if (st.measT >= MEASURE_PINCH_HOLD) { st.measPinch = true; st.measT = 0; }
+        } else st.measT = 0;
+      } else { st.measPinch = false; st.measT = 0; }
       updateHandVisual(st); continue;
     }
     st.measPinch = false;
+    // Meno sensibile, per non partire per sbaglio (come la pinza delle misure):
+    //  - polpastrelli di medio e pollice a meno di 1,6 cm (prima 2,5)
+    //  - pinza tenuta chiusa per WALK_PINCH_HOLD ms prima di partire
+    //  - indice lontano dal pollice: mano a pugno / che afferra = non e' una pinza
     const dist = mid.position.distanceTo(thumb.position);
-    if (!st.pinching && dist < 0.025) { st.pinching = true; st.anchor.copy(mid.position); }
-    else if (st.pinching && dist > 0.04) st.pinching = false;
+    const idx = index && index.visible ? index.position.distanceTo(thumb.position) : 1;
+    if (st.pinching) { if (dist > 0.04) st.pinching = false; }
+    else if (dist < 0.016 && idx > 0.035) {
+      st.walkT = (st.walkT || 0) + dt * 1000;
+      if (st.walkT >= WALK_PINCH_HOLD) { st.pinching = true; st.walkT = 0; st.anchor.copy(mid.position); }   // si parte da qui
+    } else st.walkT = 0;
     updateHandVisual(st);
     if (!st.pinching || vrMenu.open) continue;                  // menu aperto: non ci si muove
     // spostamento della mano rispetto a dove è iniziata la pinza, nel sistema "testa"
@@ -5863,18 +5889,23 @@ function updateHandRays(){
 // Un pannello compare davanti a te; punta un bottone e premi il grilletto (o fai la pinza indice+pollice).
 //  - "Torna alla VR": chiude il menu
 //  - "Camminata Fluida: mano ...": sceglie quale mano cammina con la pinza medio+pollice
+//  - "Modalita' misura": attiva / disattiva le misure (disattivata: le misure fatte restano, si possono cancellare)
+//  - "Cancella misure": toglie tutte le misure
 //  - "Esci dalla VR": termina la sessione e torna alla pagina
 // Mentre il menu e' aperto non ci si muove e non si aprono porte.
 const vrMenu = { open: false, mesh: null, ctx: null, tex: null, hover: -1, prev: new WeakMap(),
-  W: 1024, H: 1000, size: [0.62, 0.62 * 1000 / 1024],
+  W: 1024, H: 1190, size: [0.62, 0.62 * 1190 / 1024],
   buttons: [ { label: 'Torna alla VR', x: 112, y: 190, w: 800, h: 150, color: '#2a9d6a', act: () => closeMenu() },
              { label: () => 'Camminata Fluida: mano ' + (walkHand === 'left' ? 'sinistra' : 'destra'),
                x: 112, y: 380, w: 800, h: 150, color: '#3a6fc0',
                act: () => { setWalkHand(walkHand === 'left' ? 'right' : 'left'); drawMenu(); } },
+             { label: () => 'Modalità misura: ' + (measureMode ? 'ATTIVA' : 'disattivata'),
+               x: 112, y: 570, w: 800, h: 150, color: () => measureMode ? '#d9a514' : '#55534c',
+               act: () => { setMeasureMode(!measureMode); drawMenu(); } },
              { label: () => 'Cancella misure' + (measures.length ? ' (' + measures.length + ')' : ''),
-               x: 112, y: 570, w: 800, h: 150, color: '#b08a1e',
+               x: 112, y: 760, w: 800, h: 150, color: '#7d5a3c',
                act: () => { clearMeasures(); drawMenu(); } },
-             { label: 'Esci dalla VR', x: 112, y: 760, w: 800, h: 150, color: '#c0453a',
+             { label: 'Esci dalla VR', x: 112, y: 950, w: 800, h: 150, color: '#c0453a',
                act: () => { closeMenu(); const s = renderer.xr.getSession(); if (s) s.end(); } } ] };
 (function buildMenu(){
   const cv = document.createElement('canvas'); cv.width = vrMenu.W; cv.height = vrMenu.H;
@@ -5900,7 +5931,7 @@ function drawMenu(){
   vrMenu.buttons.forEach((b, i) => {
     const hov = i === vrMenu.hover;
     roundRect(g, b.x, b.y, b.w, b.h, 36);
-    g.fillStyle = b.color; g.globalAlpha = hov ? 1 : 0.6; g.fill(); g.globalAlpha = 1;
+    g.fillStyle = typeof b.color === 'function' ? b.color() : b.color; g.globalAlpha = hov ? 1 : 0.6; g.fill(); g.globalAlpha = 1;
     if (hov) { g.lineWidth = 8; g.strokeStyle = '#fff'; g.stroke(); }
     const txt = typeof b.label === 'function' ? b.label() : b.label;
     let fs = 60; g.font = 'bold ' + fs + 'px system-ui, sans-serif';

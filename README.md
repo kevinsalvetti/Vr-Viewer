@@ -15,6 +15,7 @@ https://kevinsalvetti.github.io/Vr-Viewer/
 **Camminata fluida**
 - Funziona con una sola mano, la **sinistra** di default.
 - Dal menu in VR, il bottone **"Camminata Fluida: mano sinistra/destra"** passa all'altra mano. La scelta resta salvata nel browser.
+- Per non partire per sbaglio: medio e pollice devono quasi toccarsi (1,6 cm), la pinza va tenuta chiusa circa 0,3 secondi, e l'indice deve restare lontano dal pollice (con la mano a pugno non parte).
 - Lo spostamento si conta dal punto in cui hai chiuso la pinza. Sotto i 3 cm non succede nulla. Da 3 a 15 cm la velocità cresce, fino al massimo di 2 m/s.
 - La direzione è quella in cui guardi.
 - I muri non si attraversano.
@@ -22,7 +23,11 @@ https://kevinsalvetti.github.io/Vr-Viewer/
 
 ## Misure (controller o mani)
 
+Le misure si fanno solo in **modalità misura**: dal menu in VR premi **"Modalità misura"** (diventa "ATTIVA"); ripremilo per uscire. Fuori dalla modalità Grip e pinza medio + pollice non misurano, così non parte nessuna misura per sbaglio. Le misure già fatte restano visibili nel modello e si possono sempre cancellare (X della misura o "Cancella misure"). Uscendo dalla modalità, una misura lasciata a metà (solo il primo punto) viene annullata. Entrando in VR la modalità è disattivata.
+
 Con i controller si usa il **Grip**. Con le mani si usa la pinza **medio + pollice** della mano che **non** fa la camminata fluida: la destra se la camminata è sulla sinistra (default), la sinistra se la camminata è sulla destra. I polpastrelli diventano **viola** (arancioni nella camminata, azzurri nella pinza indice + pollice). La pinza indice + pollice resta per teletrasporto, porte e menu.
+
+Per non attivarla per sbaglio, la pinza di misura è meno sensibile della camminata: i polpastrelli di medio e pollice devono quasi toccarsi (1,6 cm), la pinza va tenuta chiusa per circa 0,3 secondi prima che parta, e l'indice deve restare lontano dal pollice (con la mano chiusa a pugno non parte).
 
 | Comando | Effetto |
 |---|---|
@@ -31,7 +36,7 @@ Con i controller si usa il **Grip**. Con le mani si usa la pinza **medio + polli
 | Tieni premuto di nuovo **Grip** / rifai la pinza | La linea segue il raggio e mostra la distanza dal vivo |
 | Rilascia **Grip** / apri la pinza | Fissa la misura, che resta visibile |
 | Punta la **X** rossa accanto a una misura + **grilletto** / pinza indice + pollice | Cancella solo quella misura |
-| **A** / **X** | Annulla l'ultimo punto o l'ultima misura |
+| **A** / **X** (solo in modalità misura) | Annulla l'ultimo punto o l'ultima misura |
 | Menu → **Cancella misure** | Toglie tutte le misure |
 
 - Le distanze sono in metri reali: la scena è in scala 1:1, purché la "scala" del modello sia impostata bene.
