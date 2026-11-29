@@ -4450,7 +4450,10 @@ function loadFile(f){
     }});
     scene.add(model);
     model.userData.fileName = f.name;
-    if (plan.on) closePlan();
+    // Pianta aperta: si chiude senza riposizionare. closePlan() chiamava place() quando le porte del nuovo
+    // modello non erano ancora state trovate: le ante finivano nella griglia come muri fermi (porte aperte
+    // "invisibili" che bloccavano il passaggio) e il place() successivo non ricostruiva la griglia.
+    if (plan.on) closePlan(true);
     loadSpawn(); showSpawnInfo();                       // punto di partenza salvato per questo file
     setupDoors();
     freezeStatic();
@@ -4549,27 +4552,31 @@ function updateSpawnMark(){
 const planSection = new THREE.LineSegments(new THREE.BufferGeometry(),
   new THREE.LineBasicMaterial({ color: 0x1d2329, depthTest: false }));
 planSection.renderOrder = 999; planSection.visible = false; scene.add(planSection);
+// Usa i triangoli gia' pronti in coordinate del mondo (griglia delle collisioni + ante delle porte):
+// prima a ogni movimento del taglio si ritrasformava ogni vertice del modello e si riempiva un array JS,
+// e con un modello grande la pagina si bloccava per un attimo a ogni scatto del campo "taglio".
+let _secBuf = new Float32Array(0);
 function buildSection(y){
-  const out = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  const cut = (p, q) => { const t = (y - p.y) / (q.y - p.y); out.push(p.x + (q.x - p.x) * t, y, p.z + (q.z - p.z) * t); };
-  model.updateMatrixWorld(true);
-  model.traverse(o => {
-    if (!o.isMesh || !o.geometry.attributes.position) return;
-    const pos = o.geometry.attributes.position, idx = o.geometry.index, m = o.matrixWorld;
-    const n = idx ? idx.count : pos.count, at = i => idx ? idx.getX(i) : i;
-    for (let i = 0; i + 2 < n; i += 3) {
-      a.fromBufferAttribute(pos, at(i)).applyMatrix4(m);
-      b.fromBufferAttribute(pos, at(i + 1)).applyMatrix4(m);
-      c.fromBufferAttribute(pos, at(i + 2)).applyMatrix4(m);
-      const sa = a.y > y, sb = b.y > y, sc = c.y > y;
-      if (sa === sb && sb === sc) continue;               // il triangolo non attraversa il taglio
-      if (sa !== sb) cut(a, b);
-      if (sb !== sc) cut(b, c);
-      if (sc !== sa) cut(c, a);
+  if (!COLL.T) buildCollision();
+  let n = 0;
+  const cut = (A, i, j) => {                             // punto in cui il lato A[i] -> A[j] attraversa y
+    const t = (y - A[i+1]) / (A[j+1] - A[i+1]);
+    _secBuf[n++] = A[i] + (A[j] - A[i]) * t; _secBuf[n++] = y; _secBuf[n++] = A[i+2] + (A[j+2] - A[i+2]) * t;
+  };
+  const scan = A => {
+    for (let k = 0; k < A.length; k += 9) {
+      const sa = A[k+1] > y, sb = A[k+4] > y, sc = A[k+7] > y;
+      if (sa === sb && sb === sc) continue;              // il triangolo non attraversa il taglio
+      if (n + 6 > _secBuf.length) { const b = new Float32Array(Math.max(6144, _secBuf.length * 2)); b.set(_secBuf); _secBuf = b; }
+      if (sa !== sb) cut(A, k, k + 3);                   // un triangolo che attraversa il taglio ha sempre 2 lati tagliati
+      if (sb !== sc) cut(A, k + 3, k + 6);
+      if (sc !== sa) cut(A, k + 6, k);
     }
-  });
+  };
+  if (COLL.T) scan(COLL.T);
+  for (const d of doors) scan(doorTris(d).T);
   planSection.geometry.dispose();
-  planSection.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  planSection.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(_secBuf.slice(0, n), 3));
 }
 function renderPlan(){ renderer.render(scene, plan.cam); }
 function setPlanClip(){
@@ -4584,11 +4591,11 @@ function openPlan(){
   fitPlan(); setPlanClip(); updateSpawnMark();
   planBar.style.display = 'block';
 }
-function closePlan(){
+function closePlan(noPlace){
   if (!plan.on) return;
   plan.on = false; plan.drag = plan.pan = null;
   renderer.clippingPlanes = []; spawnMark.visible = false; planSection.visible = false; planBar.style.display = 'none';
-  place();                                               // anteprima sul desktop: la vista dal punto scelto
+  if (!noPlace) place();                                 // anteprima sul desktop: la vista dal punto scelto
 }
 function planPointer(e){
   const r = renderer.domElement.getBoundingClientRect();
@@ -4596,15 +4603,15 @@ function planPointer(e){
   planRay.setFromCamera({ x: (e.clientX - r.left) / r.width * 2 - 1, y: -(e.clientY - r.top) / r.height * 2 + 1 }, plan.cam);
   return planRay;
 }
-// primo punto colpito sotto il taglio (il raggio non vede il piano di taglio, quindi si filtra a mano)
+// primo punto colpito sotto il taglio. La vista e' dall'alto (raggi verticali): il raggio parte gia'
+// all'altezza del taglio e usa la griglia, invece di colpire tutto il modello e scartare cio' che sta sopra.
+const _plO = new THREE.Vector3();
 function planHit(e){
-  const cut = planCutY() + 0.01;
-  for (const h of planPointer(e).intersectObject(model, true)) {
-    if (h.point.y > cut) continue;
-    const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
-    return { point: h.point, floor: Math.abs(n.y) > 0.6 };   // abs: in alcuni modelli Revit le facce sono girate
-  }
-  return null;
+  const r = planPointer(e).ray;
+  _plO.set(r.origin.x, planCutY() + 0.01, r.origin.z);
+  const h = castRay(_plO, r.direction, _plO.y - plan.box.min.y + 1);
+  if (!h) return null;
+  return { point: h.point.clone(), floor: Math.abs(h.normal.y) > 0.6 };   // abs: in alcuni modelli Revit le facce sono girate
 }
 const cvs = renderer.domElement;
 cvs.addEventListener('contextmenu', e => { if (plan.on) e.preventDefault(); });
@@ -4646,7 +4653,13 @@ cvs.addEventListener('wheel', e => {
   cam.position.x += before.x - after.x; cam.position.z += before.z - after.z;
   updateSpawnMark();
 }, { passive: false });
-planCutEl.addEventListener('input', () => { if (plan.on) setPlanClip(); });
+// al massimo un ricalcolo del taglio per fotogramma, anche tenendo premute le freccine del campo
+let _cutQueued = false;
+planCutEl.addEventListener('input', () => {
+  if (!plan.on || _cutQueued) return;
+  _cutQueued = true;
+  requestAnimationFrame(() => { _cutQueued = false; if (plan.on) setPlanClip(); });
+});
 document.getElementById('planDone').addEventListener('click', closePlan);
 document.getElementById('spawnPick').addEventListener('click', openPlan);
 document.getElementById('spawnClear').addEventListener('click', () => { spawn = null; saveSpawn(); showSpawnInfo(); updateSpawnMark(); if (!plan.on) place(); });
@@ -4998,7 +5011,8 @@ function castRay(o, d, far){
     const h = ray.intersectObject(model, true)[0];
     ray.far = 40;
     if (!h) return null;
-    HIT.t = h.distance; HIT.point.copy(h.point); HIT.obj = h.object; HIT.door = null; HIT.A = null;
+    HIT.t = h.distance; HIT.point.copy(h.point); HIT.obj = h.object; HIT.door = null;
+    HIT.A = null;                                        // niente triangolo: le misure non devono agganciare quello vecchio HIT.A = null;
     HIT.normal.copy(h.face.normal).transformDirection(h.object.matrixWorld);
     return HIT;
   }
@@ -5398,7 +5412,7 @@ const measureCtrl = [0, 1].map(i => {
   const ray = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: MEASURE_COLOR, depthTest: false, transparent: true }));
   ray.renderOrder = 989; ray.visible = false; renderer.xr.getController(i).add(ray);
   return { ray, cursor: makeDot(mDotMat), held: false, ok: false, undoPrev: false, p: new THREE.Vector3(),
-           dir: new THREE.Vector3(), hist: [] };   // dir/hist: solo con le mani
+           dir: new THREE.Vector3(), hist: [], pool: [] };   // dir/hist: solo con le mani
 });
 // Mano che misura con la pinza medio+pollice: l'altra rispetto alla camminata fluida (scelta nel menu).
 // La pinza indice+pollice di quella mano fa teletrasporto, porte, menu e X delle misure.
@@ -5506,8 +5520,10 @@ function updateMeasure(dt){
       st.ok = !!h;
       if (hand) {                                        // ultimi punti mirati, per il rilascio della pinza
         const now = performance.now();
-        st.hist.push({ t: now, ok: st.ok, p: st.p.clone() });
-        while (st.hist.length > 1 && now - st.hist[1].t > HAND_RELEASE_BACK) st.hist.shift();
+        // oggetti riusati (prima: un oggetto e un vettore nuovi a ogni fotogramma, finche' la pinza resta chiusa)
+        const e = st.pool.pop() || { t: 0, ok: false, p: new THREE.Vector3() };
+        e.t = now; e.ok = st.ok; e.p.copy(st.p); st.hist.push(e);
+        while (st.hist.length > 1 && now - st.hist[1].t > HAND_RELEASE_BACK) st.pool.push(st.hist.shift());
         c.userData.handRay.visible = false;              // al posto del raggio bianco della mano, quello giallo
       }
       st.ray.visible = true; st.ray.scale.z = h ? h.dist : 5;
