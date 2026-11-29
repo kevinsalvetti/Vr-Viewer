@@ -4,20 +4,21 @@ https://kevinsalvetti.github.io/Vr-Viewer/
 
 | Gesto | Effetto |
 |---|---|
-| Palmo **sinistro** rivolto verso il viso + pinza **indice + pollice** | Apre / chiude il menu (ha la priorità sul teletrasporto) |
+| Palmo **sinistro** rivolto verso il viso + pinza **indice + pollice** | Apre / chiude il menu (ha la priorità su teletrasporto e camminata) |
 | Palmo **destro** rivolto verso il viso + pinza **indice + pollice** | Gesto Home del Quest (il viewer lo ignora: niente teletrasporto) |
-| Pinza **indice + pollice** puntando il pavimento, poi rilascia | Teletrasporto nel punto mirato |
-| Pinza **indice + pollice** puntando una porta | Apre / chiude la porta |
-| Pinza **medio + pollice** dell'**altra mano** (la destra, se la camminata è sulla sinistra) | Misura: vedi sotto |
-| Pinza **indice + pollice** sul menu | Preme il bottone puntato |
-| Pinza **medio + pollice** della mano della camminata (sinistra di default) e sposta la mano avanti / indietro | Camminata fluida avanti / indietro |
+| Pinza **indice + pollice** della mano del **teletrasporto** (la destra, se la camminata è sulla sinistra) puntando il pavimento, poi rilascia | Teletrasporto nel punto mirato |
+| Pinza **indice + pollice** della mano del teletrasporto puntando una porta | Apre / chiude la porta |
+| Pinza **medio + pollice** della mano del teletrasporto | Misura: vedi sotto |
+| Pinza **indice + pollice** sul menu (con una delle due mani) | Preme il bottone puntato |
+| Pinza **indice + pollice** della mano della camminata (sinistra di default) e sposta la mano avanti / indietro / di lato | Camminata fluida avanti / indietro, destra / sinistra e in diagonale |
 
 **Camminata fluida**
-- Funziona con una sola mano, la **sinistra** di default.
-- Dal menu in VR, il bottone **"Camminata Fluida: mano sinistra/destra"** passa all'altra mano. La scelta resta salvata nel browser.
-- Per non partire per sbaglio: medio e pollice devono quasi toccarsi (1,6 cm), la pinza va tenuta chiusa circa 0,3 secondi, e l'indice deve restare lontano dal pollice (con la mano a pugno non parte).
-- Lo spostamento si conta dal punto in cui hai chiuso la pinza. Sotto i 3 cm non succede nulla. Da 3 a 15 cm la velocità cresce, fino al massimo di 2 m/s.
-- La direzione è quella in cui guardi.
+- Funziona con una sola mano, la **sinistra** di default; la pinza indice + pollice dell'altra mano fa il teletrasporto.
+- Dal menu in VR, il bottone **"Camminata Fluida: mano sinistra/destra"** scambia le due mani: se la camminata passa alla destra, il teletrasporto passa alla sinistra. La scelta resta salvata nel browser.
+- La mano della camminata non mostra il raggio e non teletrasporta né apre porte.
+- Per non partire per sbaglio: indice e pollice devono quasi toccarsi (2,5 cm) e la pinza va tenuta chiusa circa 0,2 secondi. Una pinza fatta con il palmo verso il viso (gesto menu / Home) o con il menu aperto non fa camminare finché non riapri le dita.
+- Lo spostamento si conta dal punto in cui hai chiuso la pinza. Avanti / indietro: sotto i 2 cm non succede nulla, da 2 a 12 cm la velocità cresce. Di lato è più sensibile: sotto 1,5 cm non succede nulla, da 1,5 a 7 cm la velocità cresce. Il massimo è 1,5 m/s (anche in diagonale).
+- Avanti / indietro seguono la direzione in cui guardi, destra / sinistra sono di lato rispetto allo sguardo; muovendo la mano in obliquo si va in diagonale.
 - I muri non si attraversano.
 - Con il menu aperto non ci si muove.
 
@@ -25,9 +26,9 @@ https://kevinsalvetti.github.io/Vr-Viewer/
 
 Le misure si fanno solo in **modalità misura**: dal menu in VR premi **"Modalità misura"** (diventa "ATTIVA"); ripremilo per uscire. Fuori dalla modalità Grip e pinza medio + pollice non misurano, così non parte nessuna misura per sbaglio. Le misure già fatte restano visibili nel modello e si possono sempre cancellare (X della misura o "Cancella misure"). Uscendo dalla modalità, una misura lasciata a metà (solo il primo punto) viene annullata. Entrando in VR la modalità è disattivata.
 
-Con i controller si usa il **Grip**. Con le mani si usa la pinza **medio + pollice** della mano che **non** fa la camminata fluida: la destra se la camminata è sulla sinistra (default), la sinistra se la camminata è sulla destra. I polpastrelli diventano **viola** (arancioni nella camminata, azzurri nella pinza indice + pollice). La pinza indice + pollice resta per teletrasporto, porte e menu.
+Con i controller si usa il **Grip**. Con le mani si usa la pinza **medio + pollice** della mano che **non** fa la camminata fluida: la destra se la camminata è sulla sinistra (default), la sinistra se la camminata è sulla destra. I polpastrelli diventano **viola** (arancioni nella camminata, azzurri nel teletrasporto). La pinza indice + pollice di questa mano resta per teletrasporto, porte e menu.
 
-Per non attivarla per sbaglio, la pinza di misura è meno sensibile della camminata: i polpastrelli di medio e pollice devono quasi toccarsi (1,6 cm), la pinza va tenuta chiusa per circa 0,3 secondi prima che parta, e l'indice deve restare lontano dal pollice (con la mano chiusa a pugno non parte).
+Per non attivarla per sbaglio, la pinza di misura è poco sensibile: i polpastrelli di medio e pollice devono quasi toccarsi (1,6 cm), la pinza va tenuta chiusa per circa 0,3 secondi prima che parta, e l'indice deve restare lontano dal pollice (con la mano chiusa a pugno non parte).
 
 | Comando | Effetto |
 |---|---|

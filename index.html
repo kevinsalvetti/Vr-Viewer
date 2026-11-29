@@ -5200,6 +5200,7 @@ for (let i = 0; i < 2; i++) {
     }
     if (c.userData.isHand && palmHomePose(i)) return;   // priorita': palmo destro verso il viso = gesto Home del Quest
     if (vrMenu.open) { menuClick(c); return; }      // menu aperto: il grilletto preme i bottoni
+    if (isWalkHand(i)) return;                      // mano della camminata: la pinza indice+pollice cammina (handsLoop)
     const mx = measureXPick(c);
     if (mx) { deleteMeasure(mx.v); measureCtrl[i].xLine = true; return; }   // "X" di una misura: cancella solo quella
     const line = c.userData.line;
@@ -5400,7 +5401,7 @@ const measureCtrl = [0, 1].map(i => {
            dir: new THREE.Vector3(), hist: [] };   // dir/hist: solo con le mani
 });
 // Mano che misura con la pinza medio+pollice: l'altra rispetto alla camminata fluida (scelta nel menu).
-// La pinza indice+pollice di quella mano resta com'era (teletrasporto, porte, menu, X delle misure).
+// La pinza indice+pollice di quella mano fa teletrasporto, porte, menu e X delle misure.
 const measureHand = () => walkHand === 'left' ? 'right' : 'left';
 const isMeasureHand = i => !!handStates[i] && handStates[i].handed === measureHand();
 const MEASURE_PINCH_HOLD = 300;                        // ms di pinza medio+pollice prima che parta la misura (mani)
@@ -5660,12 +5661,15 @@ function updateHandVisual(st){
   _wW.add(off);
   for (const m of v.matList) { m.uniforms.wrist.value.copy(_wW); m.uniforms.dir.value.copy(dir); }
   const f = v.mats.fill.uniforms;
-  if (st.pinching || st.measPinch) {                         // pinza medio+pollice: arancio (camminata) / viola (misura)
+  if (st.measPinch) {                                        // pinza medio+pollice: viola (misura)
     J['middle-finger-tip'].getWorldPosition(f.g1.value); J['thumb-tip'].getWorldPosition(f.g2.value);
-    f.glowColor.value.copy(st.measPinch ? HAND_MEASURE : HAND_MOVE); f.glow.value = 0.85;
-  } else if (st.pinchStrength > 0 && J['index-finger-tip']) { // pinza indice+pollice: azzurro graduale
+    f.glowColor.value.copy(HAND_MEASURE); f.glow.value = 0.85;
+  } else if (st.pinching && J['index-finger-tip']) {         // pinza indice+pollice della camminata: arancio
     J['index-finger-tip'].getWorldPosition(f.g1.value); J['thumb-tip'].getWorldPosition(f.g2.value);
-    f.glowColor.value.copy(HAND_PINCH); f.glow.value = 0.85 * st.pinchStrength;
+    f.glowColor.value.copy(HAND_MOVE); f.glow.value = 0.85;
+  } else if (st.pinchStrength > 0 && J['index-finger-tip']) { // pinza indice+pollice: graduale (azzurro teletrasporto, arancio camminata)
+    J['index-finger-tip'].getWorldPosition(f.g1.value); J['thumb-tip'].getWorldPosition(f.g2.value);
+    f.glowColor.value.copy(st.handed === walkHand ? HAND_MOVE : HAND_PINCH); f.glow.value = 0.85 * st.pinchStrength;
   } else f.glow.value = 0;
   f.g1.value.add(off); f.g2.value.add(off);
 }
@@ -5808,12 +5812,19 @@ function syncInputSources(){
   }
 }
 const hf = new THREE.Vector3(), hr = new THREE.Vector3(), hd3 = new THREE.Vector3();
-const hz = v => Math.sign(v) * Math.min(Math.max((Math.abs(v) - 0.03) / 0.12, 0), 1);   // zona morta 3 cm, massimo a 15 cm
+const hz = v => Math.sign(v) * Math.min(Math.max((Math.abs(v) - 0.02) / 0.10, 0), 1);   // zona morta 2 cm, massimo a 12 cm
+const hzSide = v => Math.sign(v) * Math.min(Math.max((Math.abs(v) - 0.015) / 0.055, 0), 1);   // di lato: zona morta 1,5 cm, massimo a 7 cm
 
-// mano che cammina con la pinza medio+pollice ('left' o 'right'), si cambia dal menu in VR e viene ricordata
+// mano che cammina con la pinza indice+pollice ('left' o 'right'), si cambia dal menu in VR e viene ricordata
 let walkHand = 'left';
-const WALK_PINCH_HOLD = 300;                             // ms di pinza medio+pollice prima che parta la camminata
+const WALK_SPEED = 1.5;                                  // m/s massimi della camminata fluida con le mani
+const WALK_PINCH_HOLD = 200;                            // ms di pinza indice+pollice prima che parta la camminata
 try { if (localStorage.getItem('walkHand') === 'right') walkHand = 'right'; } catch (e) {}
+// lo slot i e' una mano tracciata che fa la camminata (la sua pinza indice+pollice non teletrasporta)
+function isWalkHand(i){
+  const c = renderer.xr.getController(i);
+  return !!(c.userData.isHand && handStates[i] && handStates[i].handed === walkHand);
+}
 function setWalkHand(h){
   walkHand = h;
   for (const st of handStates) st.pinching = false;          // annulla una camminata in corso
@@ -5824,15 +5835,15 @@ function handsLoop(dt){
   if (!renderer.xr.isPresenting) return;
   renderer.xr.getCamera(camera).getWorldDirection(hf);
   hf.y = 0; hf.normalize(); hr.crossVectors(hf, up).normalize();
-  for (const st of handStates) {
-    const hand = st.hand, J = hand.joints;
+  for (let i = 0; i < handStates.length; i++) {
+    const st = handStates[i], hand = st.hand, J = hand.joints;
     if (!st.handed || !hand.visible) { st.pinching = st.measPinch = false; st.pinchStrength = 0; continue; }
     const mid = J['middle-finger-tip'], thumb = J['thumb-tip'], index = J['index-finger-tip'];
     // quanto sono vicini indice e pollice (0 = aperti, 1 = pinza chiusa): illumina i polpastrelli e il raggio
     st.pinchStrength = (index && thumb) ?
       Math.min(Math.max((0.06 - index.position.distanceTo(thumb.position)) / 0.04, 0), 1) : 0;
-    // la pinza medio+pollice (camminata) vale solo per la mano scelta nel menu
-    if (st.handed !== walkHand || !mid || !thumb || !mid.visible || !thumb.visible) {
+    // la camminata (pinza indice+pollice) vale solo per la mano scelta nel menu; l'altra mano teletrasporta
+    if (st.handed !== walkHand || !index || !thumb || !index.visible || !thumb.visible) {
       st.pinching = false;
       // Sulla mano che misura la pinza medio+pollice fa le misure (vedi updateMeasure). Meno sensibile della
       // camminata, per non attivarla per sbaglio:
@@ -5851,24 +5862,28 @@ function handsLoop(dt){
       updateHandVisual(st); continue;
     }
     st.measPinch = false;
-    // Meno sensibile, per non partire per sbaglio (come la pinza delle misure):
-    //  - polpastrelli di medio e pollice a meno di 1,6 cm (prima 2,5)
+    // Camminata con la pinza indice+pollice. Per non partire per sbaglio:
+    //  - polpastrelli di indice e pollice a meno di 2,5 cm
     //  - pinza tenuta chiusa per WALK_PINCH_HOLD ms prima di partire
-    //  - indice lontano dal pollice: mano a pugno / che afferra = non e' una pinza
-    const dist = mid.position.distanceTo(thumb.position);
-    const idx = index && index.visible ? index.position.distanceTo(thumb.position) : 1;
+    //  - una pinza iniziata con il menu aperto o con il palmo verso il viso (gesto menu / Home)
+    //    non fa camminare finche' non viene riaperta
+    const dist = index.position.distanceTo(thumb.position);
+    if (vrMenu.open || palmMenuPose(i) || palmHomePose(i)) { st.walkBlock = true; st.pinching = false; st.walkT = 0; }
+    if (dist > 0.04) st.walkBlock = false;
     if (st.pinching) { if (dist > 0.04) st.pinching = false; }
-    else if (dist < 0.016 && idx > 0.035) {
+    else if (dist < 0.025 && !st.walkBlock) {
       st.walkT = (st.walkT || 0) + dt * 1000;
-      if (st.walkT >= WALK_PINCH_HOLD) { st.pinching = true; st.walkT = 0; st.anchor.copy(mid.position); }   // si parte da qui
+      if (st.walkT >= WALK_PINCH_HOLD) { st.pinching = true; st.walkT = 0; st.anchor.copy(index.position); }   // si parte da qui
     } else st.walkT = 0;
     updateHandVisual(st);
     if (!st.pinching || vrMenu.open) continue;                  // menu aperto: non ci si muove
     // spostamento della mano rispetto a dove è iniziata la pinza, nel sistema "testa"
-    hd3.copy(mid.position).sub(st.anchor).applyAxisAngle(up, rig.rotation.y);
-    // solo avanti/indietro, nella direzione in cui guardi
-    const fz = hz(hd3.dot(hf));
-    rig.position.addScaledVector(hf, fz * 2 * dt);
+    hd3.copy(index.position).sub(st.anchor).applyAxisAngle(up, rig.rotation.y);
+    // avanti/indietro (direzione in cui guardi), destra/sinistra e in diagonale
+    // di lato la mano si sposta meno comodamente che avanti/indietro: lo stesso spostamento conta di piu'
+    const fz = hz(hd3.dot(hf)), fx = hzSide(hd3.dot(hr));
+    const k = Math.max(1, Math.hypot(fz, fx));                  // in diagonale non si va piu' veloci
+    rig.position.addScaledVector(hf, fz / k * WALK_SPEED * dt).addScaledVector(hr, fx / k * WALK_SPEED * dt);
   }
 }
 
@@ -5880,7 +5895,7 @@ function updateHandRays(){
     const s = handStates[i].pinchStrength;
     ray.material.uniforms.opacity.value = 0.25 + 0.6 * s;
     if (aim.c === c || (doorPress && doorPress.c === c)) continue;   // teletrasporto / porta: gestiti altrove
-    if (palmMenuPose(i) || palmHomePose(i)) { ray.visible = false; continue; }   // posa menu / Home: niente raggio
+    if (palmMenuPose(i) || palmHomePose(i) || isWalkHand(i)) { ray.visible = false; continue; }   // posa menu / Home, mano della camminata: niente raggio
     ray.visible = !rayBlocked(c); ray.quaternion.identity(); ray.scale.z = 0.6; ray.material.color.set(0xffffff);
   }
 }
@@ -5888,7 +5903,7 @@ function updateHandRays(){
 // ---- Menu in VR (tasto menu del controller sinistro, o Y) ----
 // Un pannello compare davanti a te; punta un bottone e premi il grilletto (o fai la pinza indice+pollice).
 //  - "Torna alla VR": chiude il menu
-//  - "Camminata Fluida: mano ...": sceglie quale mano cammina con la pinza medio+pollice
+//  - "Camminata Fluida: mano ...": sceglie quale mano cammina con la pinza indice+pollice (l'altra teletrasporta)
 //  - "Modalita' misura": attiva / disattiva le misure (disattivata: le misure fatte restano, si possono cancellare)
 //  - "Cancella misure": toglie tutte le misure
 //  - "Esci dalla VR": termina la sessione e torna alla pagina
